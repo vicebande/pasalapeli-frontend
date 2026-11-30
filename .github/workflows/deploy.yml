@@ -38,7 +38,7 @@ jobs:
           command_timeout: 60m
           envs: AZURE_CLIENT_ID,AZURE_TENANT_ID,APP_BASE_URL,EC2_APPS_HOST
           script: |
-            set -euo pipefail
+            set -eo pipefail
             LOCKFILE=/tmp/pasalapeli-deploy.lock
             exec 9>"$LOCKFILE"
             flock -x -w 1800 9
