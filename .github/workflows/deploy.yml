@@ -22,45 +22,38 @@ jobs:
           args: -Dsonar.qualitygate.wait=true
 
   deploy:
-    name: Deploy frontend to EKS
+    name: Deploy frontend to EC2-WEB
     needs: quality
     runs-on: ubuntu-latest
-    env:
-      AWS_REGION: us-east-1
-      CLUSTER_NAME: pasalapeli-cluster
-      ECR_IMAGE: 439738332704.dkr.ecr.us-east-1.amazonaws.com/pasalapeli-images/frontend:latest
-      DEPLOYMENT_NAME: pasalapeli-frontend
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Deploy via SSH to EC2-WEB
+        uses: appleboy/ssh-action@v1.0.3
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
-          aws-region: us-east-1
-
-      - name: Login to Amazon ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build and push Docker image (production configuration)
-        run: |
-          docker build \
-            --build-arg AZURE_CLIENT_ID="${{ secrets.AZURE_CLIENT_ID }}" \
-            --build-arg AZURE_TENANT_ID="${{ secrets.AZURE_TENANT_ID }}" \
-            --build-arg APP_BASE_URL="${{ secrets.APP_BASE_URL }}" \
-            --build-arg EC2_APPS_HOST=pasalapeli-bff-service \
-            -t $ECR_IMAGE .
-          docker push $ECR_IMAGE
-
-      - name: Update kubeconfig
-        run: aws eks update-kubeconfig --name $CLUSTER_NAME --region $AWS_REGION
-
-      - name: Deploy to EKS
-        run: |
-          kubectl apply -f k8s-manifests/
-          kubectl rollout restart deployment/$DEPLOYMENT_NAME
-          kubectl rollout status deployment/$DEPLOYMENT_NAME --timeout=180s
+          host: ${{ secrets.EC2_WEB_HOST }}
+          username: ${{ secrets.EC2_WEB_USER }}
+          key: ${{ secrets.EC2_WEB_SSH_KEY }}
+          command_timeout: 60m
+          envs: AZURE_CLIENT_ID,AZURE_TENANT_ID,APP_BASE_URL,EC2_APPS_HOST
+          script: |
+            set -euo pipefail
+            LOCKFILE=/tmp/pasalapeli-deploy.lock
+            exec 9>"$LOCKFILE"
+            flock -x -w 1800 9
+            echo "==> Lock adquirido $LOCKFILE (deploy frontend)"
+            cd /opt/pasalapeli/pasalapeli-frontend
+            git fetch --prune origin
+            git reset --hard origin/main
+            docker build \
+              --build-arg AZURE_CLIENT_ID="${AZURE_CLIENT_ID}" \
+              --build-arg AZURE_TENANT_ID="${AZURE_TENANT_ID}" \
+              --build-arg APP_BASE_URL="${APP_BASE_URL}" \
+              --build-arg EC2_APPS_HOST="${EC2_APPS_HOST}" \
+              -t pasalapeli-frontend:latest .
+            docker stop pasalapeli-frontend 2>/dev/null || true
+            docker rm pasalapeli-frontend 2>/dev/null || true
+            docker run -d --name pasalapeli-frontend -p 8080:80 pasalapeli-frontend:latest
+            echo "==> Frontend desplegado en EC2-WEB"
+            flock -u 9
