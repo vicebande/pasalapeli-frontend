@@ -46,11 +46,13 @@ jobs:
             cd /opt/pasalapeli/pasalapeli-frontend
             git fetch --prune origin
             git reset --hard origin/main
+            # Usar valor por defecto si EC2_APPS_HOST no está definida como env
+            APPS_HOST="${EC2_APPS_HOST:-44.215.37.73}"
             docker build \
               --build-arg AZURE_CLIENT_ID="${AZURE_CLIENT_ID}" \
               --build-arg AZURE_TENANT_ID="${AZURE_TENANT_ID}" \
               --build-arg APP_BASE_URL="${APP_BASE_URL}" \
-              --build-arg EC2_APPS_HOST="${EC2_APPS_HOST}" \
+              --build-arg EC2_APPS_HOST="${APPS_HOST}" \
               -t pasalapeli-frontend:latest .
             docker stop pasalapeli-frontend 2>/dev/null || true
             docker rm pasalapeli-frontend 2>/dev/null || true
